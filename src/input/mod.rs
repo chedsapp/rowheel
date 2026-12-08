@@ -10,6 +10,7 @@ use std::collections::HashMap;
 #[derive(Debug, Clone)]
 pub struct InputDevice {
     pub id: String,
+    pub uuid: [u8; 16],
     pub name: String,
     pub axes: Vec<AxisInfo>,
     pub buttons: Vec<ButtonInfo>,
