@@ -215,7 +215,7 @@ impl VirtualXboxController {
                     }
 
                     let event = unsafe {
-                        std::ptr::read(buffer.as_ptr() as *const InputEvent)
+                        std::ptr::read_unaligned(buffer.as_ptr() as *const InputEvent)
                     };
 
                     // Handle UI events (FF upload/erase)
@@ -227,8 +227,8 @@ impl VirtualXboxController {
                                 upload.request_id = event.value as u32;
 
                                 // Begin upload
-                                if unsafe { libc::ioctl(thread_fd, UI_BEGIN_FF_UPLOAD, &mut upload as *mut _) } < 0 {
-                                    log::error!("UI_BEGIN_FF_UPLOAD failed: {}", std::io::Error::last_os_error());
+                                if let Err(err) = unsafe { ui_begin_ff_upload(thread_fd, &mut upload) } {
+                                    log::error!("UI_BEGIN_FF_UPLOAD failed: {err}");
                                     continue;
                                 }
 
@@ -237,16 +237,8 @@ impl VirtualXboxController {
 
                                 // Extract rumble magnitudes and store
                                 if upload.effect.type_ == FF_RUMBLE {
-                                    // Debug: dump first 8 bytes of union to verify alignment
-                                    log::debug!("FF effect union raw bytes: {:02x} {:02x} {:02x} {:02x} {:02x} {:02x} {:02x} {:02x}",
-                                               upload.effect.u[0], upload.effect.u[1],
-                                               upload.effect.u[2], upload.effect.u[3],
-                                               upload.effect.u[4], upload.effect.u[5],
-                                               upload.effect.u[6], upload.effect.u[7]);
-
-                                    let rumble_effect: FFRumbleEffect = unsafe {
-                                        std::ptr::read_unaligned(upload.effect.u.as_ptr() as *const FFRumbleEffect)
-                                    };
+                                    // The kernel tagged the active union member FF_RUMBLE.
+                                    let rumble_effect = unsafe { upload.effect.u.rumble };
                                     if let Ok(mut effects) = ff_effects.lock() {
                                         effects.insert(upload.effect.id, rumble_effect);
                                         log::info!("Stored FF effect ID {} with strong_magnitude={}, weak_magnitude={}",
@@ -256,8 +248,8 @@ impl VirtualXboxController {
                                     log::warn!("Uploaded effect is not FF_RUMBLE type: {}", upload.effect.type_);
                                 }
 
-                                if unsafe { libc::ioctl(thread_fd, UI_END_FF_UPLOAD, &upload as *const _) } < 0 {
-                                    log::error!("UI_END_FF_UPLOAD failed: {}", std::io::Error::last_os_error());
+                                if let Err(err) = unsafe { ui_end_ff_upload(thread_fd, &upload) } {
+                                    log::error!("UI_END_FF_UPLOAD failed: {err}");
                                 } else {
                                     log::info!("FF effect {} uploaded", upload.effect.id);
                                 }
@@ -267,8 +259,8 @@ impl VirtualXboxController {
                                 erase.request_id = event.value as u32;
 
                                 // kernel fills in effect_id
-                                if unsafe { libc::ioctl(thread_fd, UI_BEGIN_FF_ERASE, &mut erase as *mut _) } < 0 {
-                                    log::error!("UI_BEGIN_FF_ERASE failed: {}", std::io::Error::last_os_error());
+                                if let Err(err) = unsafe { ui_begin_ff_erase(thread_fd, &mut erase) } {
+                                    log::error!("UI_BEGIN_FF_ERASE failed: {err}");
                                     continue;
                                 }
 
@@ -280,8 +272,8 @@ impl VirtualXboxController {
 
                                 erase.retval = 0;
 
-                                if unsafe { libc::ioctl(thread_fd, UI_END_FF_ERASE, &erase as *const _) } < 0 {
-                                    log::error!("UI_END_FF_ERASE failed: {}", std::io::Error::last_os_error());
+                                if let Err(err) = unsafe { ui_end_ff_erase(thread_fd, &erase) } {
+                                    log::error!("UI_END_FF_ERASE failed: {err}");
                                 }
                             }
                             _ => {}
