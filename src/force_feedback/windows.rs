@@ -179,8 +179,6 @@ fn create_message_window() -> anyhow::Result<HWND> {
     }
 }
 
-unsafe impl Send for ForceFeedbackDevice {}
-
 impl ForceFeedbackDevice {
     pub fn new(_device_path: Option<&str>) -> anyhow::Result<Self> {
         let mut ff = Self {
@@ -444,7 +442,7 @@ impl ForceFeedbackDevice {
                 let _ = (dev_vtbl.poll)(self.device);
                 let hr2 = (eff_vtbl.set_parameters)(self.effect, &effect, flags);
                 if hr2.is_err() && hr2.0 != DI_OK {
-                    log::warn!("SetParameters failed: {:?}", hr2);
+                    return Err(anyhow::anyhow!("SetParameters failed after reacquire: {:?}", hr2));
                 }
             }
         }
@@ -463,7 +461,7 @@ impl ForceFeedback for ForceFeedbackDevice {
         let small = rumble.small_motor.clamp(0.0, 1.0);
         let magnitude = ((large - small) * 10000.0) as i32;
 
-        log::info!("Force feedback: large={:.3}, small={:.3} → magnitude={}", large, small, magnitude);
+        log::trace!("Force feedback: large={:.3}, small={:.3} → magnitude={}", large, small, magnitude);
 
         self.update_force(magnitude)
     }
@@ -475,8 +473,11 @@ impl ForceFeedback for ForceFeedbackDevice {
 
         unsafe {
             let eff_vtbl = &*(*self.effect).lpvtbl;
-            let _ = (eff_vtbl.stop)(self.effect);
+            let hr = (eff_vtbl.stop)(self.effect);
             self.effect_started = false;
+            if hr.is_err() {
+                return Err(anyhow::anyhow!("Stopping DirectInput effect failed: {:?}", hr));
+            }
         }
 
         Ok(())
