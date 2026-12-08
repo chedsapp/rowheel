@@ -1,6 +1,6 @@
 use crate::calibration::{CalibrationStep, CalibrationWizard};
 use crate::config::WheelConfig;
-use crate::force_feedback::{ForceFeedback, ForceFeedbackDevice};
+use crate::force_feedback::OutputWorker;
 use crate::input::InputReader;
 use crate::virtual_controller::{VirtualController, VirtualXboxController, XboxControllerState};
 use eframe::egui;
@@ -16,7 +16,7 @@ pub struct RoWheelApp {
     config: Option<WheelConfig>,
     input_reader: Option<InputReader>,
     virtual_controller: Option<Box<dyn VirtualController>>,
-    force_feedback: Option<Box<dyn ForceFeedback>>,
+    force_feedback: Option<OutputWorker>,
     calibration: Option<CalibrationWizard>,
 
     detected_input_info: String,
@@ -66,12 +66,15 @@ impl RoWheelApp {
             None
         };
 
+        let force_feedback = virtual_controller
+            .as_deref()
+            .and_then(Self::start_force_feedback);
         Self {
             mode,
             config,
             input_reader,
             virtual_controller,
-            force_feedback: None,
+            force_feedback,
             calibration,
             detected_input_info: String::new(),
             status_message: String::new(),
@@ -80,7 +83,19 @@ impl RoWheelApp {
         }
     }
 
+    fn start_force_feedback(controller: &dyn VirtualController) -> Option<OutputWorker> {
+        match OutputWorker::start(controller.rumble_source()) {
+            Ok(worker) => Some(worker),
+            Err(err) => {
+                log::warn!("Could not start force feedback: {err}");
+                None
+            }
+        }
+    }
+
     fn start_calibration(&mut self) {
+        // Stop the sink before removing the controller supplying its input.
+        self.force_feedback = None;
         self.mode = AppMode::Calibrating;
         self.calibration = Some(CalibrationWizard::new(self.config.clone()));
         self.virtual_controller = None;
@@ -92,24 +107,13 @@ impl RoWheelApp {
 
             match VirtualXboxController::new() {
                 Ok(vc) => {
+                    self.force_feedback = Self::start_force_feedback(&vc);
                     self.virtual_controller = Some(Box::new(vc));
                     self.status_message = "Gamepad connected".to_string();
                 }
                 Err(e) => {
                     self.status_message = format!("Failed to create gamepad: {}", e);
                     log::error!("{}", self.status_message);
-                }
-            }
-
-            match ForceFeedbackDevice::new(None) {
-                Ok(ff) => {
-                    if ff.is_available() {
-                        self.force_feedback = Some(Box::new(ff));
-                        log::info!("Force feedback initialized");
-                    }
-                }
-                Err(e) => {
-                    log::warn!("Force feedback not available: {}", e);
                 }
             }
         }
@@ -188,18 +192,6 @@ impl RoWheelApp {
                 if let Some(ref mut vc) = self.virtual_controller {
                     if let Err(e) = vc.update(&xbox_state) {
                         log::error!("Failed to update virtual controller: {}", e);
-                    }
-
-                    if let Ok(rumble) = vc.get_rumble() {
-                        if rumble.large_motor > 0.01 || rumble.small_motor > 0.01 {
-                            log::info!("Rumble from game: large={:.2}, small={:.2}",
-                                       rumble.large_motor, rumble.small_motor);
-                        }
-                        if let Some(ref mut ff) = self.force_feedback {
-                            if let Err(e) = ff.apply_rumble(&rumble) {
-                                log::error!("Failed to apply force feedback: {}", e);
-                            }
-                        }
                     }
                 }
             }
@@ -410,6 +402,12 @@ impl RoWheelApp {
                 }
             }
         });
+    }
+}
+
+impl Drop for RoWheelApp {
+    fn drop(&mut self) {
+        self.force_feedback = None;
     }
 }
 

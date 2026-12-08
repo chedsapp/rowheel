@@ -320,6 +320,9 @@ impl VirtualXboxController {
                 libc::close(thread_fd);
             }
 
+            if let Ok(mut state) = rumble_state.lock() {
+                *state = RumbleState::default();
+            }
             log::info!("FF polling stopped");
         });
 
@@ -420,10 +423,8 @@ impl VirtualController for VirtualXboxController {
         Ok(())
     }
 
-    fn get_rumble(&mut self) -> anyhow::Result<RumbleState> {
-        let state = self.rumble_state.lock()
-            .map_err(|_| anyhow::anyhow!("Failed to lock rumble state"))?;
-        Ok(state.clone())
+    fn rumble_source(&self) -> Arc<Mutex<RumbleState>> {
+        Arc::clone(&self.rumble_state)
     }
 
     fn is_connected(&self) -> bool {

@@ -1,3 +1,6 @@
+mod worker;
+pub use worker::OutputWorker;
+
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(windows)]
@@ -12,7 +15,7 @@ pub use windows::ForceFeedbackDevice;
 
 use super::virtual_controller::RumbleState;
 
-pub trait ForceFeedback: Send {
+pub trait ForceFeedback {
 
     fn apply_rumble(&mut self, rumble: &RumbleState) -> anyhow::Result<()>;
     fn stop(&mut self) -> anyhow::Result<()>;

@@ -1,3 +1,5 @@
+use std::sync::{Arc, Mutex};
+
 #[cfg(target_os = "linux")]
 mod uinput_ffi;
 #[cfg(target_os = "linux")]
@@ -40,13 +42,13 @@ pub struct XboxButtons {
     pub dpad_right: bool,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct RumbleState {
     pub large_motor: f32,
     pub small_motor: f32,
 }
 pub trait VirtualController: Send {
     fn update(&mut self, state: &XboxControllerState) -> anyhow::Result<()>;
-    fn get_rumble(&mut self) -> anyhow::Result<RumbleState>;
+    fn rumble_source(&self) -> Arc<Mutex<RumbleState>>;
     fn is_connected(&self) -> bool;
 }
