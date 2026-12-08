@@ -48,10 +48,10 @@ pub const UI_SET_ABSBIT: libc::c_ulong = 0x40045567;
 pub const UI_SET_FFBIT: libc::c_ulong = 0x4004556b;
 
 // Force feedback ioctl codes
-pub const UI_BEGIN_FF_UPLOAD: libc::c_ulong = 0xc06855c8;
-pub const UI_END_FF_UPLOAD: libc::c_ulong = 0x406855c9;
-pub const UI_BEGIN_FF_ERASE: libc::c_ulong = 0xc00455ca;
-pub const UI_END_FF_ERASE: libc::c_ulong = 0x400455cb;
+nix::ioctl_readwrite!(ui_begin_ff_upload, b'U', 200, UinputFFUpload);
+nix::ioctl_write_ptr!(ui_end_ff_upload, b'U', 201, UinputFFUpload);
+nix::ioctl_readwrite!(ui_begin_ff_erase, b'U', 202, UinputFFErase);
+nix::ioctl_write_ptr!(ui_end_ff_erase, b'U', 203, UinputFFErase);
 
 // Axis ranges (Xbox 360 standard)
 pub const AXIS_MIN: i32 = -32768;
@@ -108,8 +108,29 @@ pub struct FFEffect {
     pub direction: u16,
     pub trigger: [u8; 4],  // ff_trigger (button u16 + interval u16)
     pub replay: [u8; 4],   // ff_replay (length u16 + delay u16)
-    pub _pad: [u8; 2],     // 8byte to align union
-    pub u: [u8; 48],       // union (needs to be big enough for ff_periodic_effect)
+    pub u: FFEffectUnion,
+}
+
+// Linux input.h places a pointer in the periodic variant. Preserve the
+// kernel union's size and alignment even though we only read FF_RUMBLE.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct FFPeriodicLayout {
+    waveform: u16,
+    period: u16,
+    magnitude: i16,
+    offset: i16,
+    phase: u16,
+    envelope: [u16; 4],
+    custom_len: u32,
+    custom_data: *mut i16,
+}
+
+#[repr(C)]
+pub union FFEffectUnion {
+    periodic: FFPeriodicLayout,
+    conditions: [u16; 12],
+    pub rumble: FFRumbleEffect,
 }
 
 #[repr(C)]
@@ -132,4 +153,23 @@ pub struct UinputFFErase {
     pub request_id: u32,
     pub retval: i32,
     pub effect_id: u32,
+}
+
+#[cfg(all(test, target_arch = "x86_64"))]
+mod tests {
+    use super::*;
+    use std::mem::{offset_of, size_of};
+
+    #[test]
+    fn matches_linux_uapi_force_feedback_layout() {
+        assert_eq!(size_of::<FFEffect>(), 48);
+        assert_eq!(offset_of!(FFEffect, u), 16);
+        assert_eq!(size_of::<UinputFFUpload>(), 104);
+        assert_eq!(offset_of!(UinputFFUpload, old), 56);
+        assert_eq!(size_of::<UinputFFErase>(), 12);
+        assert_eq!(nix::request_code_readwrite!(b'U', 200, size_of::<UinputFFUpload>()), 0xc06855c8);
+        assert_eq!(nix::request_code_write!(b'U', 201, size_of::<UinputFFUpload>()), 0x406855c9);
+        assert_eq!(nix::request_code_readwrite!(b'U', 202, size_of::<UinputFFErase>()), 0xc00c55ca);
+        assert_eq!(nix::request_code_write!(b'U', 203, size_of::<UinputFFErase>()), 0x400c55cb);
+    }
 }
