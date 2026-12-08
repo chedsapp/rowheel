@@ -17,6 +17,11 @@ pub struct AxisBinding {
 }
 
 impl AxisBinding {
+    pub fn has_usable_range(&self) -> bool {
+        let range = self.max_value - self.min_value;
+        range.is_finite() && range >= 0.001
+    }
+
     /// Normalize to -1.0..1.0 range based on calibration
     pub fn normalize(&self, raw_value: f32) -> f32 {
         let range = (self.max_value - self.min_value) as f64;
@@ -108,9 +113,9 @@ impl WheelConfig {
     }
 
     pub fn is_complete(&self) -> bool {
-        self.steering.is_some()
-            && self.throttle.is_some()
-            && self.brake.is_some()
+        self.steering.as_ref().is_some_and(AxisBinding::has_usable_range)
+            && self.throttle.as_ref().is_some_and(AxisBinding::has_usable_range)
+            && self.brake.as_ref().is_some_and(AxisBinding::has_usable_range)
             && self.shift_up.is_some()
             && self.shift_down.is_some()
     }

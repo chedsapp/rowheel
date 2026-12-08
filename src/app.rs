@@ -244,10 +244,10 @@ impl RoWheelApp {
                     }
                 }
 
-                let (is_complete, can_skip) = self.calibration
+                let (is_complete, can_skip, can_advance) = self.calibration
                     .as_ref()
-                    .map(|c| (c.step == CalibrationStep::Complete, c.step.can_skip()))
-                    .unwrap_or((false, false));
+                    .map(|c| (c.step == CalibrationStep::Complete, c.step.can_skip(), c.can_advance()))
+                    .unwrap_or((false, false, false));
 
                 ui.horizontal(|ui| {
                     if is_complete {
@@ -255,7 +255,12 @@ impl RoWheelApp {
                             self.finish_calibration();
                         }
                     } else if self.calibration.is_some() {
-                        if ui.button(egui::RichText::new("Next").size(18.0)).clicked() {
+                        if ui.add_enabled(
+                            can_advance,
+                            egui::Button::new(egui::RichText::new("Next").size(18.0)),
+                        )
+                        .on_disabled_hover_text("Move the indicated input to the requested position.")
+                        .clicked() {
                             if let Some(ref mut cal) = self.calibration {
                                 cal.advance();
                             }
