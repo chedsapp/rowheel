@@ -54,6 +54,7 @@ impl InputReader {
 
             let device = InputDevice {
                 id: device_id.clone(),
+                uuid: gamepad.uuid(),
                 name: gamepad.name().to_string(),
                 axes: self.get_axes_info(&gamepad),
                 buttons: Self::get_buttons_info(&gamepad),
@@ -385,7 +386,10 @@ impl InputReader {
                     }
                 }
                 EventType::Disconnected => {
-                    events.push(InputEvent::DeviceDisconnected { device_id: format!("{:?}", event.id) });
+                    let id = format!("{:?}", event.id);
+                    self.state.buttons.remove(&id);
+                    self.state.axes.remove(&id);
+                    events.push(InputEvent::DeviceDisconnected { device_id: id });
                     refresh_needed = true;
                 }
                 _ => {}
@@ -418,6 +422,8 @@ impl InputReader {
                             });
                         }
                         EvdevEvent::Disconnected => {
+                            self.state.buttons.remove(&device_id);
+                            self.state.axes.remove(&device_id);
                             events.push(InputEvent::DeviceDisconnected { device_id: device_id.clone() });
                             disconnected_readers.push(*id);
                             refresh_needed = true;

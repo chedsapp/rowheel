@@ -54,5 +54,13 @@ cargo build --release
 ```
 
 ## Notice
-* Due to the somewhat limited capabilities of gamepads, H-shifter support isn't implemented and probably won't be until I can figure out a solid non-hacky approach.
+* Optional H-pattern support requires a driving experience that reads absolute gear inputs.
 * For Linux users, Roblox controller haptic support has been historically hit-or-miss. Driving should work just fine, but as of **1/14/26**, rumble updates don't seem to upload to the connected gamepad correctly - so force feedback effects currently aren't felt. *(This problem only affects Sober. When tested in Roblox Studio via Wine/Vinegar it works just fine.)*
+
+## Optional H-pattern input
+
+Finish normal calibration (leave shift steps unbound if you have no paddles). Open **H-pattern shifter (optional)**, enable it, and select the physical wheel or USB shifter, not the emulated Xbox pad. Click a gear, engage that gate, then return to neutral. Repeat for the installed gates and save. After startup or reconnect, engage a bound gear and return to neutral once before driving. If the device slot changes, reselect and rebind. Unused gates can be left empty.
+
+For games: the marker is held L3. With that marker present, gears 1–7 and reverse use D-pad up/down/left/right, A, B, LB and RB respectively. No bit or conflicting gates means neutral; no marker means no H input. Read held state from one selected gamepad. Opt in only while driving, reserve these buttons then restore ordinary camera/menu input when finished. Sequential mode continues to use Y/X up/down. The game decides whether a shift is accepted. A calibrated clutch still gets the full signed left-stick-Y axis; without a pedal the stock transport sends zero (indistinguishable from mid-travel), so provide an explicit clutch-assist setting if needed.
+
+This supports button-per-gate shifters, independent digital sequential levers and paddles. Analog X/Y-only shifters, pulse-only absolute gates and truck range/splitter selectors need dedicated mappings and are not covered. No physical hardware or Sober haptics claim is made by the simulated tests.

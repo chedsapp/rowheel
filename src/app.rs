@@ -23,7 +23,53 @@ pub struct RoWheelApp {
     status_message: String,
     show_debug: bool,
 
+    gate_reader: crate::shifter::GateReader,
+    bind_gate: Option<usize>,
     current_state: XboxControllerState,
+}
+
+pub(crate) fn map_inputs(config:&WheelConfig, state:&crate::input::InputState, gate_reader:&mut crate::shifter::GateReader,
+    gate_device:Option<&crate::input::InputDevice>, events:&[crate::input::InputEvent]) -> XboxControllerState {
+    let mut xbox_state = XboxControllerState::default();
+
+    if let Some(ref steering) = config.steering {
+        if let Some(value) = state.get_axis(&steering.device_id, steering.axis_code) {
+            xbox_state.left_stick_x = steering.normalize(value);
+        }
+    }
+
+    if let Some(ref clutch) = config.clutch {
+        if let Some(value) = state.get_axis(&clutch.device_id, clutch.axis_code) {
+            xbox_state.left_stick_y = clutch.normalize(value);
+        }
+    }
+
+    if let Some(ref throttle) = config.throttle {
+        if let Some(value) = state.get_axis(&throttle.device_id, throttle.axis_code) {
+            xbox_state.right_trigger = throttle.normalize_trigger(value);
+        }
+    }
+
+    if let Some(ref brake) = config.brake {
+        if let Some(value) = state.get_axis(&brake.device_id, brake.axis_code) {
+            xbox_state.left_trigger = brake.normalize_trigger(value);
+        }
+    }
+
+    if let Some(ref shift_up) = config.shift_up {
+        if let Some(pressed) = state.get_button(&shift_up.device_id, shift_up.button_code) {
+            xbox_state.buttons.y = pressed;
+        }
+    }
+
+    if let Some(ref shift_down) = config.shift_down {
+        if let Some(pressed) = state.get_button(&shift_down.device_id, shift_down.button_code) {
+            xbox_state.buttons.x = pressed;
+        }
+    }
+
+    gate_reader.update(&config.shifter, gate_device, state, events, &mut xbox_state.buttons);
+    xbox_state
 }
 
 impl RoWheelApp {
@@ -76,11 +122,15 @@ impl RoWheelApp {
             detected_input_info: String::new(),
             status_message: String::new(),
             show_debug: false,
+            gate_reader: Default::default(),
+            bind_gate: None,
             current_state: XboxControllerState::default(),
         }
     }
 
     fn start_calibration(&mut self) {
+        self.gate_reader = Default::default();
+        self.bind_gate = None;
         self.mode = AppMode::Calibrating;
         self.calibration = Some(CalibrationWizard::new(self.config.clone()));
         self.virtual_controller = None;
@@ -142,47 +192,24 @@ impl RoWheelApp {
         }
 
         if self.mode == AppMode::Running {
+            if let (Some(i), Some(config)) = (self.bind_gate, self.config.as_mut()) {
+                for event in &events {
+                    if let crate::input::InputEvent::ButtonPressed {device_id,button_code,..} = event {
+                        if reader.devices().get(device_id).is_some_and(|d|config.shifter.matches(d)) {
+                            self.status_message=match config.shifter.bind(i,*button_code) {
+                                Ok(()) => { self.bind_gate=None; String::from("Gear bound. Return the lever to neutral.") },
+                                Err(e) => e.to_owned(),
+                            };
+                            break;
+                        }
+                    }
+                }
+            }
             if let Some(ref config) = self.config {
                 let state = reader.state();
 
-                let mut xbox_state = XboxControllerState::default();
-
-                if let Some(ref steering) = config.steering {
-                    if let Some(value) = state.get_axis(&steering.device_id, steering.axis_code) {
-                        xbox_state.left_stick_x = steering.normalize(value);
-                    }
-                }
-
-                if let Some(ref clutch) = config.clutch {
-                    if let Some(value) = state.get_axis(&clutch.device_id, clutch.axis_code) {
-                        xbox_state.left_stick_y = clutch.normalize(value);
-                    }
-                }
-
-                if let Some(ref throttle) = config.throttle {
-                    if let Some(value) = state.get_axis(&throttle.device_id, throttle.axis_code) {
-                        xbox_state.right_trigger = throttle.normalize_trigger(value);
-                    }
-                }
-
-                if let Some(ref brake) = config.brake {
-                    if let Some(value) = state.get_axis(&brake.device_id, brake.axis_code) {
-                        xbox_state.left_trigger = brake.normalize_trigger(value);
-                    }
-                }
-
-                if let Some(ref shift_up) = config.shift_up {
-                    if let Some(pressed) = state.get_button(&shift_up.device_id, shift_up.button_code) {
-                        xbox_state.buttons.y = pressed;
-                    }
-                }
-
-                if let Some(ref shift_down) = config.shift_down {
-                    if let Some(pressed) = state.get_button(&shift_down.device_id, shift_down.button_code) {
-                        xbox_state.buttons.x = pressed;
-                    }
-                }
-
+                let gate_device = reader.devices().get(&config.shifter.device_id).filter(|_| self.bind_gate.is_none());
+                let xbox_state=map_inputs(config,state,&mut self.gate_reader,gate_device,&events);
                 self.current_state = xbox_state.clone();
 
                 if let Some(ref mut vc) = self.virtual_controller {
@@ -301,6 +328,41 @@ impl RoWheelApp {
                 ui.add_space(10.0);
             }
 
+            ui.collapsing("H-pattern shifter (optional)", |ui| {
+                let (Some(cfg), Some(reader))=(self.config.as_mut(),self.input_reader.as_ref()) else {return};
+                let sh=&mut cfg.shifter;
+                if ui.checkbox(&mut sh.enabled,"Enable absolute gear output").changed() {
+                    self.gate_reader=Default::default(); self.bind_gate=None;
+                }
+                if sh.enabled {
+                    ui.label("Choose the physical shifter, not the emulated controller. After connecting, engage a gear and return to neutral once.");
+                    egui::ComboBox::from_label("Physical input").selected_text(&sh.device_name).show_ui(ui,|ui| {
+                        for d in reader.devices().values().filter(|d|!d.name.starts_with("RoWheel Virtual")) {
+                            if ui.selectable_label(sh.matches(d),format!("{} ({})",d.name,d.id)).clicked() && !sh.matches(d) {
+                                *sh=crate::shifter::Shifter{enabled:true,device_name:d.name.clone(),device_id:d.id.clone(),uuid:d.uuid,..Default::default()};
+                                self.bind_gate=None; self.gate_reader=Default::default();
+                            }
+                        }
+                    });
+                    ui.horizontal_wrapped(|ui| {
+                        for (i,g) in crate::shifter::GATES.iter().enumerate() {
+                            let label=if self.bind_gate==Some(i) {format!("{g}: move lever…")} else {format!("{g}: {}",sh.gates[i].map_or("unbound".into(),|c|c.to_string()))};
+                            if ui.add_enabled(reader.devices().get(&sh.device_id).is_some_and(|d|sh.matches(d)),egui::Button::new(label)).clicked() {
+                                self.bind_gate=Some(i); self.gate_reader=Default::default();
+                            }
+                        }
+                    });
+                    if let Some(i)=self.bind_gate {
+                        ui.horizontal(|ui| {
+                            if ui.button("Clear gate").clicked(){sh.gates[i]=None;self.bind_gate=None;}
+                            if ui.button("Cancel binding").clicked(){self.bind_gate=None;}
+                        });
+                    }
+                }
+                if ui.button("Save shifter settings").clicked() {
+                    self.status_message=cfg.save().map(|_|"Shifter settings saved".to_owned()).unwrap_or_else(|e|format!("Could not save: {e}"));
+                }
+            });
             ui.heading("Gamepad Output");
             ui.add_space(10.0);
 

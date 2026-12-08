@@ -66,6 +66,8 @@ pub struct WheelConfig {
     pub clutch: Option<AxisBinding>,
     pub shift_up: Option<ButtonBinding>,
     pub shift_down: Option<ButtonBinding>,
+    #[serde(default)]
+    pub shifter: crate::shifter::Shifter,
     pub force_feedback_device: Option<String>,
 }
 
@@ -111,8 +113,7 @@ impl WheelConfig {
         self.steering.is_some()
             && self.throttle.is_some()
             && self.brake.is_some()
-            && self.shift_up.is_some()
-            && self.shift_down.is_some()
+            && ((self.shift_up.is_some() && self.shift_down.is_some()) || self.shifter.valid())
     }
 
 }

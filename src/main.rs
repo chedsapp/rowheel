@@ -1,4 +1,5 @@
 mod app;
+mod shifter;
 mod calibration;
 mod config;
 mod force_feedback;
